@@ -7,6 +7,8 @@
     <string>com.0xernesto.granola-watcher</string>
     <key>CFBundleName</key>
     <string>Granola Watcher</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleExecutable</key>
     <string>GranolaWatcher</string>
     <key>CFBundlePackageType</key>

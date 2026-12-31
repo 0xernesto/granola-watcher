@@ -1,0 +1,30 @@
+# Publish the signed Apple Silicon app and its checksum.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and verify the app
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          make app VERSION="$VERSION"
+          codesign --verify --deep --strict build/GranolaWatcher.app
+      - name: Package the app
+        run: |
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent build/GranolaWatcher.app dist/GranolaWatcher-arm64.zip
+          cd dist && shasum -a 256 GranolaWatcher-arm64.zip > SHA256SUMS
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release create "$GITHUB_REF_NAME" dist/GranolaWatcher-arm64.zip dist/SHA256SUMS --generate-notes
