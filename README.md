@@ -15,6 +15,12 @@ curl -fsSL https://raw.githubusercontent.com/0xernesto/granola-watcher/main/scri
 The app starts immediately and at login. It installs updates from GitHub Releases automatically in the background.
 Updates wait until your Signal call ends.
 
+## Call timestamps
+
+**Save Call Timestamps** is off by default in the menu bar.
+Turn it on to save a UTC timestamp file for external automations when you click **Record** on a Signal call banner.
+**Open Timestamps Folder** shows the files (`YYYYMMDDTHHMMSSZ`) in `~/Library/Application Support/GranolaWatcher/Pending/`.
+
 ## Uninstall
 
 ```sh
