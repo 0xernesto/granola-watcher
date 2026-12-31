@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpMenu() {
         let menu = NSMenu()
+        menu.minimumWidth = 240
         menu.delegate = self
         menu.autoenablesItems = false
         statusLine.isEnabled = false

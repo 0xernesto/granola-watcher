@@ -1,29 +1,30 @@
 # Granola Watcher
 
-Granola Watcher prompts you to record Signal calls in Granola and requires no macOS permissions.
+Granola Watcher detects Signal Desktop calls on macOS and prompts you to start a Granola note. It requires no macOS permissions.
 
 ## Requirements
 
-Use an Apple Silicon Mac running macOS 14 or later with Signal Desktop and Granola installed.
-Sign in to the GitHub CLI (`gh`) with access to `0xernesto/granola-watcher`.
+You need an Apple Silicon Mac running macOS 14 or later, Signal Desktop, and Granola.
 
 ## Install
 
 ```sh
-gh api -H "Accept: application/vnd.github.raw" repos/0xernesto/granola-watcher/contents/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/0xernesto/granola-watcher/main/scripts/install.sh | sh
 ```
 
-The app starts immediately and at each login. It uses `gh` to update automatically from private GitHub Releases.
+The app starts immediately and at login. It installs updates from GitHub Releases automatically in the background.
 Updates wait until your Signal call ends.
 
-## Build
+## Uninstall
+
+```sh
+launchctl bootout "gui/$(id -u)/com.0xernesto.granola-watcher"
+rm -f ~/Library/LaunchAgents/com.0xernesto.granola-watcher.plist
+rm -rf /Applications/GranolaWatcher.app
+```
+
+## Build locally
 
 ```sh
 make app
-```
-
-## Release
-
-```sh
-git tag v0.1.0 && git push origin v0.1.0
 ```

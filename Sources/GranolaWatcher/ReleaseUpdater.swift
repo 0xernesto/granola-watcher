@@ -1,4 +1,4 @@
-/// Checks private GitHub Releases and replaces the installed app after verification.
+/// Checks GitHub Releases and replaces the installed app after verification.
 import AppKit
 import CryptoKit
 import os
@@ -33,7 +33,7 @@ enum UpdateResult: Equatable, Sendable {
 
 actor ReleaseUpdater {
     static let currentVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-    private let repository = "0xernesto/granola-watcher"
+    private let latestReleaseURL = URL(string: "https://api.github.com/repos/0xernesto/granola-watcher/releases/latest")!
     private let archiveName = "GranolaWatcher-arm64.zip"
     private let files = FileManager.default
     private let logger = Logger()
@@ -43,10 +43,38 @@ actor ReleaseUpdater {
         var errorDescription: String? { message }
     }
 
+    private struct Release: Decodable {
+        struct Asset: Decodable {
+            let name: String
+            let downloadURL: URL
+
+            enum CodingKeys: String, CodingKey {
+                case name
+                case downloadURL = "browser_download_url"
+            }
+        }
+
+        let tag: String
+        let assets: [Asset]
+
+        enum CodingKeys: String, CodingKey {
+            case tag = "tag_name"
+            case assets
+        }
+
+        func url(for name: String) throws -> URL {
+            guard let asset = assets.first(where: { $0.name == name }) else {
+                throw UpdateError(message: "Missing release asset \(name)")
+            }
+            return asset.downloadURL
+        }
+    }
+
     func check(canInstallNow: @MainActor @Sendable () -> Bool) async -> UpdateResult {
         do {
-            let gh = try githubCLI()
-            let tag = try run(gh, ["release", "view", "--repo", repository, "--json", "tagName", "--jq", ".tagName"])
+            let data = try await fetch(latestReleaseURL, accepting: "application/vnd.github+json")
+            let release = try JSONDecoder().decode(Release.self, from: data)
+            let tag = release.tag
             guard let latest = SemanticVersion(tag), let current = SemanticVersion(Self.currentVersion) else {
                 throw UpdateError(message: "Invalid release version")
             }
@@ -65,8 +93,8 @@ actor ReleaseUpdater {
                     logger.error("Update cleanup failed. \(error.localizedDescription, privacy: .public)")
                 }
             }
-            let app = try downloadAndVerify(tag, using: gh, in: directory)
-            // A call can start while gh downloads the release.
+            let app = try await downloadAndVerify(release, in: directory)
+            // A call can start during the download.
             guard await canInstallNow() else { return .deferred(tag) }
             _ = try files.replaceItemAt(LaunchAgent.appURL, withItemAt: app, options: .usingNewMetadataOnly)
             return .updating(tag)
@@ -83,24 +111,31 @@ actor ReleaseUpdater {
         try run("/usr/bin/open", ["-n", LaunchAgent.appURL.path])
     }
 
-    private func githubCLI() throws -> String {
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
-        let directories = ["/opt/homebrew/bin", "/usr/local/bin"] + path.components(separatedBy: ":")
-        for directory in directories where directory.hasPrefix("/") {
-            let executable = directory + "/gh"
-            if files.isExecutableFile(atPath: executable) { return executable }
+    private func fetch(_ url: URL, accepting contentType: String) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.setValue(contentType, forHTTPHeaderField: "Accept")
+        request.setValue("GranolaWatcher/\(Self.currentVersion)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw UpdateError(message: "Invalid GitHub response")
         }
-        throw UpdateError(message: "GitHub CLI not found")
+        guard http.statusCode == 200 else {
+            throw UpdateError(message: "GitHub returned HTTP \(http.statusCode)")
+        }
+        return data
     }
 
-    private func downloadAndVerify(_ tag: String, using gh: String, in directory: URL) throws -> URL {
-        try run(gh, [
-            "release", "download", tag, "--repo", repository, "--dir", directory.path,
-            "--pattern", archiveName, "--pattern", "SHA256SUMS",
-        ])
+    private func downloadAndVerify(_ release: Release, in directory: URL) async throws -> URL {
+        let archiveURL = try release.url(for: archiveName)
+        let checksumURL = try release.url(for: "SHA256SUMS")
+        let checksumData = try await fetch(checksumURL, accepting: "application/octet-stream")
+        guard let sums = String(data: checksumData, encoding: .utf8) else {
+            throw UpdateError(message: "Invalid SHA256SUMS encoding")
+        }
+        let data = try await fetch(archiveURL, accepting: "application/octet-stream")
+        try verifyChecksum(of: data, against: sums)
         let archive = directory.appending(path: archiveName)
-        let sums = try String(contentsOf: directory.appending(path: "SHA256SUMS"), encoding: .utf8)
-        try Self.verifyChecksum(of: archive, against: sums)
+        try data.write(to: archive)
 
         let extract = directory.appending(path: "extract")
         try run("/usr/bin/ditto", ["-xk", archive.path, extract.path])
@@ -118,15 +153,13 @@ actor ReleaseUpdater {
         return app
     }
 
-    static func verifyChecksum(of archive: URL, against sums: String) throws {
-        let name = archive.lastPathComponent
+    private func verifyChecksum(of data: Data, against sums: String) throws {
         let entries = sums.split(whereSeparator: \.isNewline).compactMap { line -> Substring? in
             let fields = line.split(whereSeparator: \.isWhitespace)
-            guard fields.count == 2, fields[1] == name || fields[1] == "*\(name)" else { return nil }
+            guard fields.count == 2, fields[1] == archiveName || fields[1] == "*\(archiveName)" else { return nil }
             return fields[0]
         }
         guard entries.count == 1 else { throw UpdateError(message: "Missing or duplicate SHA-256 entry") }
-        let data = try Data(contentsOf: archive, options: .mappedIfSafe)
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         guard digest == entries[0].lowercased() else { throw UpdateError(message: "SHA-256 mismatch") }
     }

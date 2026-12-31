@@ -30,7 +30,6 @@ actor LaunchAgent {
                 "RunAtLoad": true,
                 "KeepAlive": ["SuccessfulExit": false],
                 "ThrottleInterval": 2,
-                "EnvironmentVariables": ["PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"],
             ]
             let data = try PropertyListSerialization.data(fromPropertyList: job, format: .xml, options: 0)
             try FileManager.default.createDirectory(

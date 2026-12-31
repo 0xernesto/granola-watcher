@@ -8,34 +8,38 @@ fail() {
 }
 
 [ "$(uname -m)" = arm64 ] || fail "Granola Watcher requires Apple Silicon."
-command -v gh >/dev/null || fail "Install the GitHub CLI (gh) first."
-gh auth status >/dev/null 2>&1 || fail "Run gh auth login first."
+command -v curl >/dev/null || fail "Granola Watcher requires curl."
 
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TMPDIR"' EXIT
-cd "$TMPDIR"
-gh release download --repo 0xernesto/granola-watcher \
-    --pattern GranolaWatcher-arm64.zip --pattern SHA256SUMS
-grep -Eq '^[[:xdigit:]]{64}  GranolaWatcher-arm64\.zip$' SHA256SUMS || fail "Missing archive checksum."
-shasum -a 256 -c SHA256SUMS
+RELEASE=https://github.com/0xernesto/granola-watcher/releases/latest/download
+WORKDIR=$(mktemp -d)
+trap 'rm -rf "$WORKDIR"' EXIT
+cd "$WORKDIR"
+curl -fsSL "$RELEASE/GranolaWatcher-arm64.zip" -o GranolaWatcher-arm64.zip
+curl -fsSL "$RELEASE/SHA256SUMS" -o SHA256SUMS
+grep -E '^[[:xdigit:]]{64}  GranolaWatcher-arm64\.zip$' SHA256SUMS | shasum -a 256 -c -
 ditto -xk GranolaWatcher-arm64.zip .
 [ -x GranolaWatcher.app/Contents/MacOS/GranolaWatcher ] || fail "Missing app executable."
 codesign --verify --deep --strict GranolaWatcher.app
+xattr -dr com.apple.quarantine GranolaWatcher.app
 
 APP=/Applications/GranolaWatcher.app
 LABEL=com.0xernesto.granola-watcher
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 DOMAIN="gui/$(id -u)"
-launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
-pkill -x GranolaWatcher 2>/dev/null || true
+if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
+    launchctl bootout "$DOMAIN/$LABEL"
+fi
+pkill -x GranolaWatcher || [ "$?" -eq 1 ]
 if [ -e "$APP" ]; then
     mv "$APP" previous.app
 fi
 if ! mv GranolaWatcher.app "$APP"; then
-    [ ! -d previous.app ] || mv previous.app "$APP"
+    if [ -d previous.app ] && ! mv previous.app "$APP"; then
+        trap - EXIT
+        fail "Could not restore Granola Watcher. The previous app is in $WORKDIR/previous.app."
+    fi
     fail "Could not install Granola Watcher in /Applications."
 fi
-xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 mkdir -p "$HOME/Library/LaunchAgents"
 cat > "$PLIST" <<EOF
@@ -47,8 +51,6 @@ cat > "$PLIST" <<EOF
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
     <key>ThrottleInterval</key><integer>2</integer>
-    <key>EnvironmentVariables</key>
-    <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
 </dict>
 </plist>
 EOF

@@ -1,0 +1,16 @@
+# Build the app and check the signature and installer.
+name: CI
+
+on:
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: make app
+      - run: codesign --verify --deep --strict build/GranolaWatcher.app
+      - run: sh -n scripts/install.sh

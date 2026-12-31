@@ -3,7 +3,19 @@ name: Release
 
 on:
   push:
+    branches: ["main"]
+    paths:
+      - "Sources/**"
+      - "Resources/**"
+      - "Makefile"
+      - "Package.swift"
+      - "scripts/install.sh"
+      - ".github/workflows/release.yml"
     tags: ["v*"]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 permissions:
   contents: write
@@ -13,18 +25,41 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Build and verify the app
+        with:
+          fetch-depth: 0
+      - name: Select the release version
+        shell: bash
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            TAG="$GITHUB_REF_NAME"
+            if [[ ! "$TAG" =~ $semver ]]; then
+              echo "Expected a tag in vX.Y.Z format." >&2
+              exit 1
+            fi
+          elif [[ -n "$(git tag --points-at HEAD --list 'v*.*.*')" ]]; then
+            echo "HEAD already has a release tag. Skipping release."
+            exit 0
+          else
+            latest=$(git tag --list 'v*.*.*' --sort=-v:refname | sed -En "/$semver/p" | head -n 1)
+            TAG=v0.1.0
+            if [[ -n "$latest" ]]; then
+              patch=${latest##*.}
+              TAG="${latest%.*}.$((patch + 1))"
+            fi
+          fi
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - name: Build, verify, and package the app
+        if: env.TAG != ''
+        run: |
           make app VERSION="$VERSION"
           codesign --verify --deep --strict build/GranolaWatcher.app
-      - name: Package the app
-        run: |
           mkdir -p dist
           ditto -c -k --sequesterRsrc --keepParent build/GranolaWatcher.app dist/GranolaWatcher-arm64.zip
           cd dist && shasum -a 256 GranolaWatcher-arm64.zip > SHA256SUMS
       - name: Publish the release
+        if: env.TAG != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release create "$GITHUB_REF_NAME" dist/GranolaWatcher-arm64.zip dist/SHA256SUMS --generate-notes
+        run: gh release create "$TAG" dist/GranolaWatcher-arm64.zip dist/SHA256SUMS --target "$GITHUB_SHA" --generate-notes
