@@ -45,12 +45,22 @@ final class CallBanner: NSObject {
         }
     }
 
-    @objc func startGranolaNote() {
+    @objc func startGranolaNote(_ sender: Any) {
+        let started = Date.now
         dismiss()
         guard let url = URL(string: "granola://new-document?creation_source=granola-watcher"),
               NSWorkspace.shared.open(url) else {
             logger.error("Could not open a new note. Check that Granola is installed.")
             return
+        }
+        // Only the Signal banner sends a button. The menu sends an NSMenuItem.
+        guard sender is NSButton else { return }
+        let pending = URL.applicationSupportDirectory.appending(path: "GranolaWatcher/Pending")
+        do {
+            try FileManager.default.createDirectory(at: pending, withIntermediateDirectories: true)
+            try Data().write(to: pending.appending(path: started.ISO8601Format()), options: .withoutOverwriting)
+        } catch {
+            logger.error("Could not queue the Signal note for Notion. \(error.localizedDescription, privacy: .public)")
         }
     }
 
