@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hasDeferredUpdate = false
 
     private lazy var statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private lazy var menuBarIcon = makeMenuBarIcon()
+    private lazy var activeCallIcon = makeActiveCallIcon()
     private let statusLine = NSMenuItem()
     private let versionLine = NSMenuItem()
     private let pauseItem = NSMenuItem()
@@ -39,27 +41,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.autoenablesItems = false
         statusLine.isEnabled = false
         menu.addItem(statusLine)
-        versionLine.isEnabled = false
-        versionLine.title = "Version \(ReleaseUpdater.currentVersion)"
-        menu.addItem(versionLine)
         menu.addItem(.separator())
+
+        let note = menu.addItem(
+            withTitle: "New Granola Note", action: #selector(CallBanner.startGranolaNote), keyEquivalent: "n"
+        )
+        note.target = banner
+        note.image = NSImage(systemSymbolName: "square.and.pencil", accessibilityDescription: nil)
         pauseItem.target = self
         pauseItem.action = #selector(toggleDetection)
         menu.addItem(pauseItem)
-        menu.addItem(
-            withTitle: "Start Granola Note", action: #selector(CallBanner.startGranolaNote), keyEquivalent: ""
-        ).target = banner
-        menu.addItem(
-            withTitle: "Check for Updates", action: #selector(checkManually), keyEquivalent: ""
-        ).target = self
+        menu.addItem(.separator())
+
         loginItem.title = "Launch at Login"
         loginItem.target = self
         loginItem.action = #selector(toggleLaunchAtLogin)
         menu.addItem(loginItem)
+        let check = menu.addItem(
+            withTitle: "Check for Updates", action: #selector(checkManually), keyEquivalent: ""
+        )
+        check.target = self
+        check.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+        versionLine.isEnabled = false
+        versionLine.title = "Version \(ReleaseUpdater.currentVersion)"
+        menu.addItem(versionLine)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        menu.addItem(
+            withTitle: "Quit Granola Watcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"
+        ).target = NSApp
         statusItem.menu = menu
         updateStatus()
+    }
+
+    private func makeMenuBarIcon() -> NSImage? {
+        let icon = Bundle.main.image(forResource: "MenuBarIcon")
+            ?? NSImage(systemSymbolName: "waveform.circle", accessibilityDescription: nil)
+        icon?.size = NSSize(width: 18, height: 18)
+        icon?.isTemplate = true
+        return icon
+    }
+
+    private func makeActiveCallIcon() -> NSImage? {
+        guard let menuBarIcon else { return nil }
+        let icon = NSImage(size: menuBarIcon.size, flipped: false) { bounds in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            menuBarIcon.draw(in: bounds)
+            let dot = NSRect(x: 13.5, y: 13.5, width: 4.5, height: 4.5)
+            // Cut a transparent ring so the dot stays distinct on any menu bar.
+            context.setBlendMode(.clear)
+            context.fillEllipse(in: dot.insetBy(dx: -1, dy: -1))
+            context.setBlendMode(.normal)
+            context.setFillColor(NSColor.black.cgColor)
+            context.fillEllipse(in: dot)
+            return true
+        }
+        icon.isTemplate = true
+        return icon
     }
 
     @objc private func poll() {
@@ -97,21 +135,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatus() {
         let symbol: String
         if isPaused {
-            statusLine.title = "Paused"
+            statusLine.title = "Detection Paused"
             symbol = "pause.circle"
         } else if detector.isCallActive {
-            statusLine.title = "Signal call active"
-            symbol = "waveform.circle.fill"
+            statusLine.title = "Signal Call Active"
+            symbol = "phone.fill"
         } else {
             statusLine.title = "Watching Signal"
-            symbol = "waveform.circle"
+            symbol = "waveform"
         }
+        statusLine.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         pauseItem.title = isPaused ? "Resume Detection" : "Pause Detection"
-        statusItem.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: statusLine.title)
+        pauseItem.image = NSImage(
+            systemSymbolName: isPaused ? "play.circle" : "pause.circle", accessibilityDescription: nil
+        )
+        let button = statusItem.button
+        button?.image = !isPaused && detector.isCallActive ? activeCallIcon : menuBarIcon
+        button?.appearsDisabled = isPaused
+        button?.setAccessibilityLabel(statusLine.title)
     }
 
     @objc private func checkManually() {
-        versionLine.title = "Checking for updates..."
+        versionLine.title = "Checking for Updates..."
         showUpdateResult = true
         checkForUpdates()
     }
@@ -124,11 +169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hasDeferredUpdate = false
             switch result {
             case .upToDate(let current):
-                if showUpdateResult { versionLine.title = "Up to date (v\(current))" }
+                if showUpdateResult { versionLine.title = "Up to Date (v\(current))" }
             case .deferred:
                 isChecking = false
                 hasDeferredUpdate = true
-                if showUpdateResult { versionLine.title = "Update ready after call" }
+                if showUpdateResult { versionLine.title = "Update Ready After Call" }
                 if !detector.isCallActive { checkForUpdates() }
                 return
             case .skippedOutsideApplications:
