@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let reader = AudioProcessReader()
     private var detector = SignalCallDetector()
     private let banner = CallBanner()
+    private let timestampStore = CallTimestampStore()
     private let launchAgent = LaunchAgent()
     private let updater = ReleaseUpdater()
     private var isPaused = false
@@ -22,8 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let versionLine = NSMenuItem()
     private let pauseItem = NSMenuItem()
     private let loginItem = NSMenuItem()
+    private let saveTimestampsItem = NSMenuItem()
+    private let openFolderItem = NSMenuItem()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        banner.onBannerRecord = timestampStore.record(at:)
         setUpMenu()
         let timer = Timer(timeInterval: 1, target: self, selector: #selector(poll), userInfo: nil, repeats: true)
         RunLoop.main.add(timer, forMode: .common)
@@ -36,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpMenu() {
         let menu = NSMenu()
-        menu.minimumWidth = 240
+        menu.minimumWidth = 250
         menu.delegate = self
         menu.autoenablesItems = false
         statusLine.isEnabled = false
@@ -57,6 +61,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem.target = self
         loginItem.action = #selector(toggleLaunchAtLogin)
         menu.addItem(loginItem)
+
+        saveTimestampsItem.title = "Save Call Timestamps"
+        saveTimestampsItem.toolTip = "Save a UTC timestamp file when you click Record on a Signal call banner."
+        saveTimestampsItem.target = self
+        saveTimestampsItem.action = #selector(toggleCallTimestamps)
+        menu.addItem(saveTimestampsItem)
+        openFolderItem.title = "Open Timestamps Folder"
+        openFolderItem.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        openFolderItem.target = timestampStore
+        openFolderItem.action = #selector(CallTimestampStore.openFolder)
+        menu.addItem(openFolderItem)
+        updateTimestampItems()
+
         let check = menu.addItem(
             withTitle: "Check for Updates", action: #selector(checkManually), keyEquivalent: ""
         )
@@ -199,6 +216,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Task {
             loginItem.state = await launchAgent.isEnabled ? .on : .off
         }
+    }
+
+    private func updateTimestampItems() {
+        let enabled = timestampStore.isEnabled
+        saveTimestampsItem.state = enabled ? .on : .off
+        openFolderItem.isHidden = !enabled
+    }
+
+    @objc private func toggleCallTimestamps() {
+        timestampStore.isEnabled.toggle()
+        updateTimestampItems()
     }
 
     @objc private func toggleLaunchAtLogin() {

@@ -6,6 +6,7 @@ import os
 final class CallBanner: NSObject {
     private let logger = Logger()
     private var panel: NSPanel?
+    var onBannerRecord: ((Date) -> Void)?
 
     func promptToRecord() {
         guard let screen = NSScreen.main ?? NSScreen.screens.first else {
@@ -46,12 +47,23 @@ final class CallBanner: NSObject {
     }
 
     @objc func startGranolaNote() {
+        openGranolaNote()
+    }
+
+    @objc private func recordFromBanner() {
+        let started = Date.now
+        if openGranolaNote() { onBannerRecord?(started) }
+    }
+
+    @discardableResult
+    private func openGranolaNote() -> Bool {
         dismiss()
         guard let url = URL(string: "granola://new-document?creation_source=granola-watcher"),
               NSWorkspace.shared.open(url) else {
             logger.error("Could not open a new note. Check that Granola is installed.")
-            return
+            return false
         }
+        return true
     }
 
     private func makePanel() -> NSPanel {
@@ -107,7 +119,7 @@ final class CallBanner: NSObject {
     }
 
     private func makeActions() -> NSStackView {
-        let record = AccentPillButton(title: "Record", target: self, action: #selector(startGranolaNote))
+        let record = AccentPillButton(title: "Record", target: self, action: #selector(recordFromBanner))
         record.attributedTitle = NSAttributedString(string: record.title, attributes: [
             .font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
             .foregroundColor: NSColor.white,
